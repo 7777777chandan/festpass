@@ -38,6 +38,8 @@ describe("FestPass database schema, RLS, and atomic functions", () => {
 
     // Create minimal Supabase auth/role stubs so migrations run identically
     await pool.query(`
+      drop schema if exists public cascade;
+      create schema public;
       do $$ begin
         if not exists (select 1 from pg_roles where rolname = 'anon') then
           create role anon nologin;

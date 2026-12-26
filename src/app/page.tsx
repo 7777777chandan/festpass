@@ -13,8 +13,11 @@ async function EventContent() {
 
   if (!event || !summary || !summary.ok) {
     return (
-      <div className="rounded-lg border border-[#B42318]/30 bg-[#B42318]/10 p-5 text-[#B42318]">
-        Could not load event details. Please try again shortly.
+      <div
+        role="alert"
+        className="rounded-lg border border-[#B42318]/30 bg-[#B42318]/10 p-5 text-sm font-medium text-[#B42318]"
+      >
+        Could not load event details. Please refresh and try again shortly.
       </div>
     );
   }
@@ -51,42 +54,54 @@ async function EventContent() {
 
   return (
     <div className="space-y-6">
-      <section className="rounded-lg border-2 border-[#17133A] bg-white p-5 sm:p-6">
-        <p className="text-xs font-bold uppercase tracking-widest text-[#3A2BD8]">
-          Annual College Fest · Limited to {event.capacity} Seats
-        </p>
-        <h1 className="mt-2 text-3xl font-extrabold tracking-tight text-[#17133A]">
-          {event.name}
-        </h1>
-        <p className="mt-3 text-base text-[#17133A]/80">{event.description}</p>
+      <section className="overflow-hidden rounded-xl border-2 border-[#17133A] bg-white">
+        <div className="bg-[#17133A] px-5 py-6 text-white sm:px-6">
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="inline-block rounded bg-[#FFB000] px-2.5 py-0.5 text-xs font-bold uppercase tracking-wider text-[#17133A]">
+              Limited · {event.capacity} Seats
+            </span>
+            <span className="text-xs font-semibold uppercase tracking-widest text-white/75">
+              1 Pass Per Student
+            </span>
+          </div>
+          <h1 className="mt-3 text-3xl font-extrabold tracking-tight text-white sm:text-4xl">
+            {event.name}
+          </h1>
+          <p className="mt-2 max-w-2xl text-base text-white/85">
+            {event.description}
+          </p>
+        </div>
 
-        <dl className="mt-5 grid gap-3 border-t border-[#17133A]/10 pt-4 text-sm sm:grid-cols-3">
-          <div>
-            <dt className="font-semibold text-[#17133A]/60">Venue</dt>
-            <dd className="mt-0.5 font-medium text-[#17133A]">{event.venue}</dd>
-          </div>
-          <div>
-            <dt className="font-semibold text-[#17133A]/60">Date & Time</dt>
-            <dd className="mt-0.5 font-medium text-[#17133A]">{eventDate}</dd>
-          </div>
-          <div>
-            <dt className="font-semibold text-[#17133A]/60">Ticket Price</dt>
-            <dd className="mt-0.5 text-lg font-bold text-[#17133A]">
-              ₹{Math.round(event.price_paise / 100)}{" "}
-              <span className="text-xs font-normal text-[#17133A]/60">
-                (1 per user)
-              </span>
-            </dd>
-          </div>
-        </dl>
+        <div className="p-5 sm:p-6">
+          <dl className="grid gap-4 text-sm sm:grid-cols-3">
+            <div>
+              <dt className="font-semibold text-[#17133A]/65">Venue</dt>
+              <dd className="mt-0.5 font-semibold text-[#17133A]">
+                {event.venue}
+              </dd>
+            </div>
+            <div>
+              <dt className="font-semibold text-[#17133A]/65">Date &amp; Time</dt>
+              <dd className="mt-0.5 font-semibold text-[#17133A]">
+                {eventDate}
+              </dd>
+            </div>
+            <div>
+              <dt className="font-semibold text-[#17133A]/65">Pass Price</dt>
+              <dd className="mt-0.5 text-xl font-extrabold text-[#17133A]">
+                ₹{Math.round(event.price_paise / 100)}
+              </dd>
+            </div>
+          </dl>
 
-        <div className="mt-6">
-          <BookTicketButton
-            eventId={event.id}
-            isLoggedIn={Boolean(user)}
-            existingBooking={existingBooking}
-            isSoldOut={summary.free_count <= 0}
-          />
+          <div className="mt-6 border-t border-[#17133A]/10 pt-5">
+            <BookTicketButton
+              eventId={event.id}
+              isLoggedIn={Boolean(user)}
+              existingBooking={existingBooking}
+              isSoldOut={summary.free_count <= 0}
+            />
+          </div>
         </div>
       </section>
 
@@ -97,12 +112,13 @@ async function EventContent() {
 
 export default function HomePage() {
   return (
-    <main className="mx-auto w-full max-w-3xl px-4 py-8">
+    <main className="mx-auto w-full max-w-3xl px-4 py-6 sm:py-8">
       <Suspense
         fallback={
           <div className="space-y-6">
-            <div className="h-64 animate-pulse rounded-lg bg-[#17133A]/5" />
-            <div className="h-64 animate-pulse rounded-lg bg-[#17133A]/5" />
+            <div className="rounded-xl border border-[#17133A]/15 bg-white p-6 text-sm font-medium text-[#17133A]/70">
+              Loading event details and live seat availability...
+            </div>
           </div>
         }
       >

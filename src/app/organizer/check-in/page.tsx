@@ -43,7 +43,9 @@ export default function OrganizerCheckInPage() {
       </h1>
       <Suspense
         fallback={
-          <div className="mt-4 h-40 animate-pulse rounded-lg bg-[#17133A]/5" />
+          <div className="mt-4 rounded-lg border border-[#17133A]/15 bg-white p-5 text-sm font-medium text-[#17133A]/70">
+            Loading ticket scanner...
+          </div>
         }
       >
         <CheckInContent />

@@ -69,7 +69,9 @@ export default function BookingPage({
       </h1>
       <Suspense
         fallback={
-          <div className="mt-6 h-48 animate-pulse rounded-lg bg-[#17133A]/5" />
+          <div className="mt-6 rounded-lg border border-[#17133A]/15 bg-white p-5 text-sm font-medium text-[#17133A]/70">
+            Loading booking status...
+          </div>
         }
       >
         <BookingStatusContent params={params} />

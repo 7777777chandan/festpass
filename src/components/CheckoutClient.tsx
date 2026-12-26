@@ -5,15 +5,6 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { HoldCountdown } from "./HoldCountdown";
 
-declare global {
-  interface Window {
-    Razorpay?: new (options: Record<string, unknown>) => {
-      open: () => void;
-      on: (event: string, handler: () => void) => void;
-    };
-  }
-}
-
 interface CheckoutClientProps {
   booking: {
     id: string;
@@ -31,20 +22,6 @@ interface CheckoutClientProps {
   serverNow: string;
 }
 
-function loadRazorpayScript(): Promise<boolean> {
-  if (typeof window !== "undefined" && window.Razorpay) {
-    return Promise.resolve(true);
-  }
-  return new Promise((resolve) => {
-    const script = document.createElement("script");
-    script.src = "https://checkout.razorpay.com/v1/checkout.js";
-    script.async = true;
-    script.onload = () => resolve(true);
-    script.onerror = () => resolve(false);
-    document.body.appendChild(script);
-  });
-}
-
 export function CheckoutClient({
   booking,
   event,
@@ -59,7 +36,9 @@ export function CheckoutClient({
       new Date(serverNow).getTime()
     );
   });
-  const [loading, setLoading] = useState(false);
+  const [busyOutcome, setBusyOutcome] = useState<
+    "success" | "failure" | "late" | null
+  >(null);
   const [error, setError] = useState<string | null>(null);
 
   const handleExpire = useCallback(() => {
@@ -68,100 +47,52 @@ export function CheckoutClient({
 
   const priceRupees = Math.round(event.price_paise / 100);
 
-  async function handlePay() {
-    if (loading || expired) return;
+  async function runMockPayment(outcome: "success" | "failure" | "late") {
+    if (busyOutcome) return;
     setError(null);
-    setLoading(true);
+    setBusyOutcome(outcome);
 
     try {
-      const orderRes = await fetch("/api/payments/create-order", {
+      const res = await fetch("/api/payments/mock-complete", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ bookingId: booking.id }),
+        body: JSON.stringify({
+          bookingId: booking.id,
+          outcome,
+        }),
       });
 
-      const orderJson = await orderRes.json();
-      if (!orderRes.ok || !orderJson.ok) {
+      const json = await res.json();
+      if (!res.ok || !json.ok) {
         setError(
-          orderJson.message ?? "Could not start payment. Please try again."
+          json.message ??
+            "Mock payment gateway could not process this request. Please try again."
         );
-        setLoading(false);
+        setBusyOutcome(null);
         return;
       }
 
-      const loaded = await loadRazorpayScript();
-      if (!loaded || !window.Razorpay) {
-        setError("Could not load Razorpay checkout. Please disable ad blockers and retry.");
-        setLoading(false);
-        return;
-      }
-
-      const { orderId, amountPaise, currency, keyId, timeoutSeconds } =
-        orderJson.data;
-
-      const rzp = new window.Razorpay({
-        key: keyId,
-        amount: amountPaise,
-        currency,
-        name: "FestPass",
-        description: event.name,
-        order_id: orderId,
-        timeout: timeoutSeconds,
-        prefill: {
-          email: userEmail,
-        },
-        theme: {
-          color: "#3A2BD8",
-        },
-        modal: {
-          ondismiss: () => {
-            setLoading(false);
-          },
-        },
-        handler: async (response: {
-          razorpay_order_id: string;
-          razorpay_payment_id: string;
-          razorpay_signature: string;
-        }) => {
-          try {
-            const verifyRes = await fetch("/api/payments/verify", {
-              method: "POST",
-              headers: { "Content-Type": "application/json" },
-              body: JSON.stringify({
-                bookingId: booking.id,
-                razorpay_order_id: response.razorpay_order_id,
-                razorpay_payment_id: response.razorpay_payment_id,
-                razorpay_signature: response.razorpay_signature,
-              }),
-            });
-
-            const verifyJson = await verifyRes.json();
-            if (!verifyRes.ok || !verifyJson.ok) {
-              router.push(`/booking/${booking.id}`);
-              return;
-            }
-            router.push(`/booking/${booking.id}`);
-            router.refresh();
-          } catch {
-            router.push(`/booking/${booking.id}`);
-          }
-        },
-      });
-
-      rzp.on("payment.failed", () => {
-        setError("Payment failed. You can retry while your hold is still active.");
-        setLoading(false);
-      });
-
-      rzp.open();
+      router.push(`/booking/${booking.id}`);
+      router.refresh();
     } catch {
-      setError("Network error while starting payment. Please try again.");
-      setLoading(false);
+      setError("Network error while contacting payment server. Please retry.");
+      setBusyOutcome(null);
     }
   }
 
   return (
-    <div className="mt-6 space-y-5 rounded-lg border border-[#17133A]/15 bg-white p-5">
+    <div className="mt-6 space-y-5 rounded-xl border border-[#17133A]/20 bg-white p-5">
+      <div className="rounded-lg border border-[#FFB000] bg-[#FFB000]/20 px-3.5 py-2.5 text-xs font-medium text-[#17133A]">
+        <strong className="font-bold uppercase tracking-wide">
+          Mock Payment Page (Beeceptor Test Mode)
+        </strong>
+        <p className="mt-0.5 text-[#17133A]/85">
+          No real money is charged. Orders are created on the server via{" "}
+          <code>RAZORPAY_API_BASE</code> and confirmed via HMAC-SHA256 signed
+          webhooks.
+        </p>
+      </div>
+
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <p className="text-xs font-semibold uppercase tracking-wider text-[#3A2BD8]">
@@ -169,6 +100,9 @@ export function CheckoutClient({
           </p>
           <h2 className="mt-1 text-lg font-bold text-[#17133A]">{event.name}</h2>
           <p className="text-sm text-[#17133A]/75">{event.venue}</p>
+          <p className="mt-0.5 text-xs text-[#17133A]/65">
+            Account: {userEmail}
+          </p>
         </div>
         <HoldCountdown
           holdExpiresAt={booking.hold_expires_at}
@@ -180,7 +114,9 @@ export function CheckoutClient({
       <div className="border-t border-[#17133A]/10 pt-4">
         <div className="flex items-center justify-between text-sm">
           <span className="text-[#17133A]/80">1 × Student Pass</span>
-          <span className="font-bold text-[#17133A]">₹{priceRupees}</span>
+          <span className="text-base font-bold text-[#17133A]">
+            ₹{priceRupees}
+          </span>
         </div>
       </div>
 
@@ -203,17 +139,43 @@ export function CheckoutClient({
         <div className="space-y-3">
           <button
             type="button"
-            onClick={handlePay}
-            disabled={loading}
+            onClick={() => runMockPayment("success")}
+            disabled={busyOutcome !== null}
             className="inline-flex min-h-[44px] w-full items-center justify-center rounded-md bg-[#3A2BD8] px-4 py-3 text-base font-semibold text-white hover:bg-[#2F22B5] disabled:opacity-50"
           >
-            {loading ? "Opening Razorpay..." : `Pay ₹${priceRupees}`}
+            {busyOutcome === "success"
+              ? "Processing mock payment..."
+              : `Pay ₹${priceRupees} (Simulate Success)`}
           </button>
+
+          <div className="grid gap-2 sm:grid-cols-2">
+            <button
+              type="button"
+              onClick={() => runMockPayment("failure")}
+              disabled={busyOutcome !== null}
+              className="inline-flex min-h-[44px] items-center justify-center rounded-md border border-[#B42318]/40 bg-white px-4 text-sm font-semibold text-[#B42318] hover:bg-[#B42318]/5 disabled:opacity-50"
+            >
+              {busyOutcome === "failure"
+                ? "Simulating failure..."
+                : "Simulate Failure"}
+            </button>
+
+            <button
+              type="button"
+              onClick={() => runMockPayment("late")}
+              disabled={busyOutcome !== null}
+              className="inline-flex min-h-[44px] items-center justify-center rounded-md border border-[#17133A]/25 bg-white px-4 text-sm font-semibold text-[#17133A] hover:bg-[#17133A]/5 disabled:opacity-50"
+            >
+              {busyOutcome === "late"
+                ? "Simulating late..."
+                : "Simulate Late Payment"}
+            </button>
+          </div>
 
           {error && (
             <div
               role="alert"
-              className="rounded-md border border-[#B42318]/30 bg-[#B42318]/10 px-3 py-2 text-sm text-[#B42318]"
+              className="rounded-md border border-[#B42318]/30 bg-[#B42318]/10 px-3 py-2 text-sm font-medium text-[#B42318]"
             >
               {error}
             </div>

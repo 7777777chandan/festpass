@@ -2,7 +2,7 @@ import { z } from "zod";
 import { createAdminClient, createClient } from "@/lib/supabase/server";
 import { errorResponse, okResponse } from "@/lib/api-response";
 import { checkRateLimit } from "@/lib/rate-limit";
-import { createRazorpayOrder } from "@/lib/razorpay";
+import { createRazorpayOrder, generateMockId } from "@/lib/razorpay";
 
 const createOrderSchema = z.object({
   bookingId: z.string().uuid("Invalid booking ID."),
@@ -92,15 +92,7 @@ export async function POST(request: Request) {
     return errorResponse("EVENT_NOT_FOUND", "Event not found.", 404);
   }
 
-  const keyId = process.env.NEXT_PUBLIC_RAZORPAY_KEY_ID;
-  if (!keyId) {
-    return errorResponse(
-      "SERVER_CONFIG_ERROR",
-      "Razorpay key is not configured.",
-      500
-    );
-  }
-
+  const keyId = process.env.NEXT_PUBLIC_RAZORPAY_KEY_ID || "rzp_test_mock";
   const timeoutSeconds = Math.max(
     15,
     Math.floor((new Date(booking.hold_expires_at).getTime() - Date.now()) / 1000)
@@ -127,10 +119,24 @@ export async function POST(request: Request) {
       },
     });
 
-    const { data: updated } = await admin
+    // If mock gateway returned a fixed/repeated order ID already used by another booking,
+    // fall back to a unique mock order ID so bookings.razorpay_order_id stays unique.
+    let candidateOrderId = order.id;
+    const { data: conflict } = await admin
+      .from("bookings")
+      .select("id")
+      .eq("razorpay_order_id", candidateOrderId)
+      .neq("id", booking.id)
+      .maybeSingle();
+
+    if (conflict) {
+      candidateOrderId = generateMockId("order_mock");
+    }
+
+    const { data: updated, error: updateErr } = await admin
       .from("bookings")
       .update({
-        razorpay_order_id: order.id,
+        razorpay_order_id: candidateOrderId,
         updated_at: new Date().toISOString(),
       })
       .eq("id", booking.id)
@@ -139,13 +145,13 @@ export async function POST(request: Request) {
       .maybeSingle();
 
     let finalOrderId = updated?.razorpay_order_id;
-    if (!finalOrderId) {
+    if (updateErr || !finalOrderId) {
       const { data: refetch } = await admin
         .from("bookings")
         .select("razorpay_order_id")
         .eq("id", booking.id)
         .single();
-      finalOrderId = refetch?.razorpay_order_id ?? order.id;
+      finalOrderId = refetch?.razorpay_order_id ?? candidateOrderId;
     }
 
     return okResponse({
@@ -156,11 +162,11 @@ export async function POST(request: Request) {
       timeoutSeconds,
     });
   } catch (err) {
-    console.error("Failed to create Razorpay order:", err);
-    return errorResponse(
-      "ORDER_CREATION_FAILED",
-      "Could not start payment with Razorpay. Please try again.",
-      502
-    );
+    console.error("Failed to create payment order:", err);
+    const message =
+      err instanceof Error && err.message
+        ? err.message
+        : "Could not start payment with gateway. Please try again.";
+    return errorResponse("ORDER_CREATION_FAILED", message, 502);
   }
 }

@@ -333,4 +333,100 @@ describe("FestPass database schema, RLS, and atomic functions", () => {
       client.release();
     }
   });
+
+  it("handles late payment after expiry: confirms if a seat is free, marks refund_pending if full", async () => {
+    // 1. Late payment WITH a free seat -> confirmed_late
+    const uLateOk = await createTestUser("late_ok@college.edu");
+    const rOk = await pool.query(
+      `select public.reserve_seat_for_user($1, $2) as res`,
+      [eventId, uLateOk]
+    );
+    const bOkId = rOk.rows[0].res.booking.id;
+    await pool.query(
+      `update public.bookings set razorpay_order_id = 'order_late_ok', hold_expires_at = now() - interval '1 minute' where id = $1`,
+      [bOkId]
+    );
+
+    const lateOkRes = await pool.query(
+      `select public.confirm_payment($1, 'pay_late_ok', 'order_late_ok', 19900, 'INR') as res`,
+      [bOkId]
+    );
+    expect(lateOkRes.rows[0].res.ok).toBe(true);
+    expect(lateOkRes.rows[0].res.action).toBe("confirmed_late");
+    expect(lateOkRes.rows[0].res.booking.status).toBe("confirmed");
+    expect(lateOkRes.rows[0].res.booking.ticket_token).toHaveLength(64);
+
+    // 2. Late payment WITHOUT a free seat -> refund_late
+    const uLateFull = await createTestUser("late_full@college.edu");
+    const rFull = await pool.query(
+      `select public.reserve_seat_for_user($1, $2) as res`,
+      [eventId, uLateFull]
+    );
+    const bFullId = rFull.rows[0].res.booking.id;
+    await pool.query(
+      `update public.bookings set razorpay_order_id = 'order_late_full', hold_expires_at = now() - interval '1 minute' where id = $1`,
+      [bFullId]
+    );
+
+    // Fill remaining 99 seats (uLateOk already holds 1 confirmed seat)
+    const fillers = await Promise.all(
+      Array.from({ length: 99 }, (_, i) =>
+        createTestUser(`filler${i}@college.edu`)
+      )
+    );
+    for (const fId of fillers) {
+      const fRes = await pool.query(
+        `select public.reserve_seat_for_user($1, $2) as res`,
+        [eventId, fId]
+      );
+      expect(fRes.rows[0].res.ok).toBe(true);
+    }
+
+    const lateFullRes = await pool.query(
+      `select public.confirm_payment($1, 'pay_late_full', 'order_late_full', 19900, 'INR') as res`,
+      [bFullId]
+    );
+    expect(lateFullRes.rows[0].res.ok).toBe(true);
+    expect(lateFullRes.rows[0].res.action).toBe("refund_late");
+    expect(lateFullRes.rows[0].res.booking.status).toBe("refund_pending");
+  }, 30000);
+
+  it("prevents an attendee from reading another user's booking or ticket token via RLS", async () => {
+    const owner = await createTestUser("owner@college.edu");
+    const snooper = await createTestUser("snooper@college.edu");
+
+    const r = await pool.query(
+      `select public.reserve_seat_for_user($1, $2) as res`,
+      [eventId, owner]
+    );
+    const bId = r.rows[0].res.booking.id;
+    await pool.query(
+      `update public.bookings set razorpay_order_id = 'order_priv' where id = $1`,
+      [bId]
+    );
+    await pool.query(
+      `select public.confirm_payment($1, 'pay_priv', 'order_priv', 19900, 'INR')`,
+      [bId]
+    );
+
+    const client = await pool.connect();
+    try {
+      await client.query("begin");
+      await client.query("set local role authenticated");
+      await client.query(
+        `select set_config('request.jwt.claim.sub', $1, true)`,
+        [snooper]
+      );
+
+      const snoopBookings = await client.query(
+        `select id, ticket_token from public.bookings where id = $1`,
+        [bId]
+      );
+      expect(snoopBookings.rows).toHaveLength(0);
+
+      await client.query("rollback");
+    } finally {
+      client.release();
+    }
+  });
 });

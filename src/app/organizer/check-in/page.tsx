@@ -2,6 +2,7 @@ import { Suspense } from "react";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { getCurrentUserWithRole } from "@/lib/auth";
+import { CheckInClient } from "@/components/CheckInClient";
 
 async function CheckInContent() {
   const user = await getCurrentUserWithRole();
@@ -31,25 +32,20 @@ async function CheckInContent() {
     );
   }
 
-  return (
-    <div className="mt-4 rounded-lg border border-[#17133A]/15 bg-white p-5">
-      <p className="text-sm text-[#137A4B] font-semibold">
-        Check-in ready for organizer: {user.email}
-      </p>
-      <p className="mt-2 text-sm text-[#17133A]/75">
-        Camera QR scanner and manual lookup will be built here in Step 7.
-      </p>
-    </div>
-  );
+  return <CheckInClient organizerEmail={user.email} />;
 }
 
 export default function OrganizerCheckInPage() {
   return (
-    <main className="mx-auto w-full max-w-2xl px-4 py-10">
+    <main className="mx-auto w-full max-w-2xl px-4 py-8">
       <h1 className="text-2xl font-bold tracking-tight text-[#17133A]">
         Ticket Check-in
       </h1>
-      <Suspense fallback={<div className="mt-4 h-32 animate-pulse rounded-lg bg-[#17133A]/5" />}>
+      <Suspense
+        fallback={
+          <div className="mt-4 h-40 animate-pulse rounded-lg bg-[#17133A]/5" />
+        }
+      >
         <CheckInContent />
       </Suspense>
     </main>

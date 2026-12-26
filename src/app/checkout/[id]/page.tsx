@@ -64,6 +64,7 @@ async function CheckoutContent({
         hold_expires_at: booking.hold_expires_at ?? new Date().toISOString(),
       }}
       event={eventData}
+      userEmail={user.email}
       serverNow={new Date().toISOString()}
     />
   );
